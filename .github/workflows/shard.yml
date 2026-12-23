@@ -1,0 +1,35 @@
+name: One part of the tasks
+on:
+  workflow_call:
+    inputs:
+      shard: {type: string, required: true}
+permissions:
+  contents: read
+jobs:
+  oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      SHARD: ${{ inputs.shard }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: check}
+      - uses: actions/checkout@v4
+        with: {ref: codeassay-adapter, path: adapters}
+      - run: pip install -q uv && uv tool install -q --python 3.12 harbor==0.31.0 && harbor --version && docker version && docker compose version
+      - name: Generate the tasks as the README says
+        working-directory: adapters/src/codeassay
+        run: git log -1 --format=%H && uv sync -q && uv run codeassay --output-dir ../../datasets/codeassay && ls ../../datasets/codeassay | wc -l
+      - name: Run the reference solutions
+        working-directory: adapters
+        run: |
+          if [ "$SHARD" = smoke ]; then ls datasets/codeassay | grep ^task | sed -n "1p;130p;260p;386p" > tasks.txt
+          else ls datasets/codeassay | grep ^task | awk -v s="$SHARD" "NR % 12 == s" > tasks.txt; fi
+          args=(); while read -r t; do args+=(-i "*$t"); done < tasks.txt
+          harbor run -c src/codeassay/run_codeassay.yaml "${args[@]}" -n 2 -o jobs --job-name "oracle-$SHARD" -y
+          python3 ../check/check_results.py "jobs/oracle-$SHARD" tasks.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oracle-${{ inputs.shard }}
+          path: adapters/jobs

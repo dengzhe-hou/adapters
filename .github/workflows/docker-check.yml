@@ -1,0 +1,19 @@
+name: CodeAssay oracle on Docker
+on:
+  push:
+    branches: [codeassay-docker-check]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    uses: ./.github/workflows/shard.yml
+    with: {shard: smoke}
+  full:
+    needs: smoke
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"]
+    uses: ./.github/workflows/shard.yml
+    with:
+      shard: ${{ matrix.shard }}
