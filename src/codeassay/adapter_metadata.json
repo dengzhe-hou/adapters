@@ -24,12 +24,12 @@
         "parity_sampling_rate": 1.0,
         "registry_benchmark_size": 0,
         "added_agents": [
-          "None"
+          "codeassay-agent@3.2.0"
         ],
         "parity_matching_agents": [],
         "parity_unmatching_agents": [],
         "parity_costs": null,
-        "notes": "Parity is planned on all 386 tasks and has not been run. The upstream agent will be ported into this package for it. The dataset is not in the registry yet."
+        "notes": "Parity is planned on all 386 tasks and has not been run. codeassay-agent is a port of the upstream agent. The dataset is not in the registry yet."
       }
     ]
   }

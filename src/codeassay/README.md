@@ -33,7 +33,7 @@ The paper describes the conference version with 185 tasks, where seven proprieta
 - **Upstream grading.** `tests/grade.py` uses the file layout, the pytest command and the 180-second limit of the upstream function `run_suite`. As in the upstream grading container, pytest runs as the user `nobody` with a minimal environment, and every process of that user is stopped afterwards.
 - **No score if the grading breaks.** `tests/test.sh` first removes old reward files. If the grader itself fails, it writes no reward and exits with an error, so Harbor reports an error and not a 0. An agent that writes nothing leaves the stub in place, and the stub gets 0. If the agent deletes the file, or Harbor cannot copy it out of the agent container, the stub in the verifier image is graded, which also gives 0. In that case `artifacts/manifest.json` of the trial lists the file with the status `failed`.
 - **Pinned environment.** Python 3.12.7 and pytest 8.4.2 are the versions of the original runs. The base image is pinned by digest, and the other packages have the versions of the upstream grading container.
-- **Parity agent (planned).** Upstream uses its own agent, which makes one attempt and at most one repair after a failed public test. It will be ported into this package as `codeassay-agent` for the parity runs.
+- **Parity agent.** Upstream uses its own agent, which makes one attempt and at most one repair after a failed public test. `codeassay_agent.py` is a port of it (`codeassay-agent`). It sends the upstream prompts and request settings and does not read `instruction.md`. The model is called from the machine that runs Harbor, so the container needs no network and never gets the API key. If the provider returns an error, the trial ends with `ApiError`, and `--max-retries` starts it again from scratch, as the upstream driver does.
 
 ## Generated Task Structure
 
@@ -65,12 +65,14 @@ src/codeassay/
 ├── README.md
 ├── adapter_metadata.json
 ├── parity_experiment.json
+├── parity_codeassay.yaml
 ├── pyproject.toml
 ├── run_codeassay.yaml
 ├── uv.lock
 └── src/codeassay/
     ├── __init__.py
     ├── adapter.py
+    ├── codeassay_agent.py
     ├── main.py
     └── task-template/
         ├── task.toml
@@ -97,6 +99,13 @@ harbor run -c src/codeassay/run_codeassay.yaml
 # An agent on all tasks, or on one task
 harbor run -p datasets/codeassay -a claude-code -m anthropic/claude-haiku-5-5 --allow-agent-host api.anthropic.com
 harbor trial start -p datasets/codeassay/task018 -a claude-code -m anthropic/claude-haiku-5-5 --allow-agent-host api.anthropic.com
+```
+
+The port of the upstream agent, on one task and with the planned parity settings:
+
+```bash
+export OPENROUTER_API_KEY=...
+PYTHONPATH=src/codeassay/src harbor run -c src/codeassay/parity_codeassay.yaml -i "*task018"
 ```
 
 ## Usage: Create Task Directories
