@@ -105,7 +105,7 @@ The port of the upstream agent, on one task and with the planned parity settings
 
 ```bash
 export OPENROUTER_API_KEY=...
-PYTHONPATH=src/codeassay/src harbor run -c src/codeassay/parity_codeassay.yaml -i "*task018"
+PYTHONPATH=src/codeassay/src harbor run -c src/codeassay/parity_codeassay.yaml -p datasets/codeassay -i "*task018"
 ```
 
 ## Usage: Create Task Directories
