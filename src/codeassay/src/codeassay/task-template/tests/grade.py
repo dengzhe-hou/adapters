@@ -9,10 +9,8 @@ tests`` with a limit of 180 seconds. As in the grading container of CodeAssay
 environment that holds only PATH, HOME, TMPDIR, PYTHONHASHSEED=0 and PYTHONDONTWRITEBYTECODE=1, and
 every process of ``nobody`` is stopped afterwards.
 
-The reward is 1 if pytest exits with code 0 and its closing line reports passed tests only, and 0
-otherwise. CodeAssay checks only the exit code; the closing line is checked as well because a program
-can end the process with code 0 before any test has run. A missing program is graded 0. In Harbor this
-is the grade of the stub in the image if no program was collected.
+A final sentinel test must fail. Reward 1 requires that single failure and at least one pass.
+This rejects a premature exit with a fabricated success line. A missing program is graded 0.
 
 An exception in this script means that the grading broke, not that the program failed. It is not
 caught: no reward is written and the script exits with an error.
@@ -36,19 +34,40 @@ LOGS = "/logs/verifier"
 LIMIT = 180
 PATH = "/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin"
 NOBODY = pwd.getpwnam("nobody")
-# The closing line of a pytest run in which every test passed, e.g. "7 passed in 0.01s".
-ALL_PASSED = re.compile(r"^\d+ passed(, \d+ warnings?)? in \d+\.\d+s", re.MULTILINE)
+SENTINEL = "test_zz_sentinel.py"
+CLOSING = re.compile(r"^\d+ [^\n]+ in \d+\.\d+s(?: \([^\n]+\))?$", re.MULTILINE)
+EXPECTED = re.compile(r"1 failed, [1-9]\d* passed(?:, \d+ warnings?)? in .+")
 
 
 def kill_leftovers() -> None:
-    """Stop every process of nobody. kill(-1) as nobody reaches all of them in one call, so none can fork away."""
-    os.setresuid(NOBODY.pw_uid, NOBODY.pw_uid, 0)
-    try:
-        os.kill(-1, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    finally:
-        os.setresuid(0, 0, 0)
+    """Only the cleanup child may be signalled by a process running as nobody."""
+    while True:
+        pid = os.fork()
+        if pid == 0:
+            os.setgroups([])
+            os.setgid(NOBODY.pw_gid)
+            os.setuid(NOBODY.pw_uid)
+            try:
+                os.kill(-1, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+            os._exit(0)
+        _, status = os.waitpid(pid, 0)
+        if os.WIFEXITED(status) and os.WEXITSTATUS(status):
+            raise RuntimeError("cleanup child failed")
+        # kill(-1) can succeed even when only unrelated processes remain.
+        for entry in os.scandir("/proc"):
+            if not entry.name.isdigit():
+                continue
+            try:
+                if entry.stat().st_uid == NOBODY.pw_uid:
+                    with open(entry.path + "/stat") as f:
+                        if f.read().rsplit(")", 1)[1].split()[0] != "Z":
+                            break
+            except (FileNotFoundError, ProcessLookupError):
+                continue
+        else:
+            return
 
 
 def stage() -> None:
@@ -59,6 +78,8 @@ def stage() -> None:
     for name in sorted(os.listdir(SUITE)):
         if name.endswith(".py"):
             shutil.copy(os.path.join(SUITE, name), os.path.join(WORK, "tests", name))
+    with open(os.path.join(WORK, "tests", SENTINEL), "w", encoding="utf-8") as fh:
+        fh.write("def test_sentinel():\n    assert False\n")
     with open(os.path.join(WORK, "conftest.py"), "w", encoding="utf-8") as fh:
         fh.write("import os, sys\nsys.path.insert(0, os.path.dirname(__file__))\n")
     for folder, _, files in os.walk(WORK):
@@ -101,7 +122,13 @@ def grade() -> bool:
     print(p.stdout, end="")
     print(p.stderr, end="", file=sys.stderr)
     print(f"pytest exit code: {p.returncode}")
-    return p.returncode == 0 and ALL_PASSED.search(p.stdout) is not None
+    summaries = CLOSING.findall(p.stdout)
+    return (
+        p.returncode == 1
+        and len(summaries) == 1
+        and EXPECTED.fullmatch(summaries[0]) is not None
+        and f"FAILED tests/{SENTINEL}::test_sentinel - assert False" in p.stdout.splitlines()
+    )
 
 
 def main() -> None:

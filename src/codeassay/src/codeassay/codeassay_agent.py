@@ -9,8 +9,8 @@ needs no network and never gets the API key.
 
 Upstream restarts a task from scratch when a call fails at the provider or returns no program without
 having reached the output limit. This agent raises ``ApiError`` in these cases. ``harbor run
---max-retries`` then does the restart, and a trial that still fails counts as an error and not as a
-wrong program.
+--max-retries`` then does the restart. The parity configuration keeps the verifier result and the parity
+check counts a final provider failure as zero.
 """
 
 from __future__ import annotations

@@ -74,6 +74,7 @@ src/codeassay/
     ├── adapter.py
     ├── codeassay_agent.py
     ├── main.py
+    ├── parity.py
     └── task-template/
         ├── task.toml
         ├── instruction.md
@@ -124,15 +125,21 @@ Without `--codeassay-dir`, the adapter clones upstream into a temporary director
 
 ## Comparison with Original Benchmark (Parity)
 
-**Oracle.** With Harbor 0.31.0 and Docker 28.0.4, the oracle agent passes all 386 tasks (mean reward 1.000, no exceptions). [This run](https://github.com/dengzhe-hou/adapters/actions/runs/51301766333) used Linux runners of GitHub Actions, generated the tasks with the command above and built every image from its Dockerfile. An earlier oracle run with Apptainer on a Slurm cluster gave the same result, and the `nop` agent gets 0 on all 386 tasks there. The Apptainer runs used one prebuilt image with the base image and the packages of `environment/Dockerfile`, and the script for that setup is not part of the adapter.
+**Oracle (before the sentinel change).** With Harbor 0.31.0 and Docker 28.0.4, the oracle agent passes all 386 tasks (mean reward 1.000, no exceptions). [This run](https://github.com/dengzhe-hou/adapters/actions/runs/51301766333) used Linux runners of GitHub Actions, generated the tasks with the command above and built every image from its Dockerfile. An earlier oracle run with Apptainer on a Slurm cluster gave the same result, and the `nop` agent gets 0 on all 386 tasks there. The Apptainer runs used one prebuilt image with the base image and the packages of `environment/Dockerfile`, and the script for that setup is not part of the adapter.
 
-**Grader check on stored programs.** The upstream repository contains the 2,590 final programs of the conference study (seven models, two prompts, 185 tasks) and their hidden-test grades. `tests/test.sh` of the generated tasks gives every one of them the same grade as upstream, 2,383 passes and 207 failures. 160 of the 207 failing programs pass the public tests, so only the hidden tests show that they are wrong. The programs for the 201 new tasks are only in the release archive and were not graded again.
+**Grader check on stored programs (before the sentinel change).** The upstream repository contains the 2,590 final programs of the conference study (seven models, two prompts, 185 tasks) and their hidden-test grades. `tests/test.sh` of the generated tasks gives every one of them the same grade as upstream, 2,383 passes and 207 failures. 160 of the 207 failing programs pass the public tests, so only the hidden tests show that they are wrong. The programs for the 201 new tasks are only in the release archive and were not graded again.
+
+**Current grader.** Running the generated `tests/test.sh` in Apptainer with Python 3.12.7 and pytest 8.4.2 gave reward 1 for all 386 reference solutions and 0 for all 386 empty stubs. All 772 runs wrote a reward.
 
 **Parity runs.** No parity run has been made yet. The table shows the planned configuration, which has to be agreed with the Harbor team first.
 
 | Agent | Model | Metric | Runs | Dataset Size | Original (mean ± SEM) | Harbor (mean ± SEM) |
 |-------|-------|--------|------|--------------|-----------------------|---------------------|
 | codeassay-agent@3.2.0 | deepseek/deepseek-v4-flash-0731 | hidden-test pass rate (%) | 5 (planned) | 386 (100%) | pending | pending |
+
+For each side, count one final outcome per task after retries and divide the number solved by 386. An exhausted provider error scores zero. Harbor 0.31.0 normally drops `ApiError` from the mean. The parity YAML keeps its verifier result. Use the check below for the reported score, even if the dashboard shows a different mean. It counts a failed repair request as zero even if the first draft passed hidden tests. A missing, duplicate or invalid score or an infrastructure error makes the run incomplete. Require the same 386 task IDs upstream.
+
+From the repository root, run `PYTHONPATH=src/codeassay/src python -m codeassay.parity jobs/<job-name>` on each completed Harbor job. The parity YAML uses 900 seconds per request, the upstream reissue limit. Upstream uses 300 seconds on the initial attempt and 900 on reissue. Harbor starts a fresh agent on each retry, so the YAML uses one limit for both.
 
 The commands below run the oracle on all tasks with Docker. The commands for both sides of the parity runs will be added with the results.
 
@@ -148,7 +155,18 @@ Links: [original benchmark](https://github.com/Code-Assay/CodeAssay/tree/9daf254
 - **Prompt changes.** The instruction keeps the wording of the upstream prompt except for these points. The path is `/app/src/solution.py`. "Only output code" is left out, because the agent writes a file. The excerpt of the public tests is replaced by the path of the full file and the command that runs it. A last sentence says that only `/app/src/solution.py` is collected.
 - **No limit on repairs.** The upstream agent makes at most one repair after a failed public test. A standard agent such as Claude Code can test and change its program as often as it wants within the time limit of 30 minutes, so its score is not directly comparable with the upstream scores.
 - **Descriptions with YAML syntax.** Upstream inserts the raw text of the `description` field into its prompt, so 294 of the 386 descriptions keep quotation marks, escapes or a block indicator such as `>-`. The instruction shows the same text as the original prompt.
-- **Early exit of a program.** Upstream counts exit code 0 of pytest as a pass. A program that calls `os._exit(0)` on import produces this code without running a test. The grader therefore also requires the closing line of pytest to report passed tests only. The records of the upstream container grading show this line for all 47,392 programs that ended with exit code 0, so the rule changes none of these grades.
+- **Hidden suite.** The reward uses the original `tests_hidden` files. The stricter `suites/hplus` suite is outside this comparison.
+- **Unspecified requirements.** The following hidden checks go beyond the task descriptions and public tests. Some signatures give a type without specifying how to reject other inputs. We keep the upstream tests unchanged for parity.
+
+  - [task230](https://github.com/Code-Assay/CodeAssay/blob/9daf254942962995886a4dff1979045b0e070724/tasks/python/task230/tests_hidden/test_solution.py#L81-L82) `RowCache` must raise `ValueError` for `max_entries=True`.
+  - [task252](https://github.com/Code-Assay/CodeAssay/blob/9daf254942962995886a4dff1979045b0e070724/tasks/python/task252/tests_hidden/test_solution.py#L55-L56) `encode_frame` must raise `ValueError` for `opcode=True`.
+  - [task270](https://github.com/Code-Assay/CodeAssay/blob/9daf254942962995886a4dff1979045b0e070724/tasks/python/task270/tests_hidden/test_solution.py#L92-L97) While the writer runs for `cfg.txt`, exactly one name must start with `.cfg.txt.` in the target directory.
+  - [task287](https://github.com/Code-Assay/CodeAssay/blob/9daf254942962995886a4dff1979045b0e070724/tasks/python/task287/tests_hidden/test_solution.py#L69-L72) `kmeans` must raise `ValueError` for a tuple of points and separately for `k=True`.
+  - [task341](https://github.com/Code-Assay/CodeAssay/blob/9daf254942962995886a4dff1979045b0e070724/tasks/python/task341/tests_hidden/test_solution.py#L48-L50) `repr(GoldenResult(True, [], created=True))` must contain `matched=True`.
+  - [task357](https://github.com/Code-Assay/CodeAssay/blob/9daf254942962995886a4dff1979045b0e070724/tasks/python/task357/tests_hidden/test_solution.py#L34-L35) `ReplicaReader` must raise `TypeError` at construction for a non-callable `health`.
+  - [task413](https://github.com/Code-Assay/CodeAssay/blob/9daf254942962995886a4dff1979045b0e070724/tasks/python/task413/tests_hidden/test_solution.py#L47-L48) `grouped_percentiles` must raise `TypeError` for a tuple of rows.
+
+- **Early exit of a program.** Upstream accepts pytest exit code 0. A program can print a fake success summary and exit with that code. The grader stages a final test that always fails. It requires exit code 1, exactly one closing summary, at least one pass and only that final test failing.
 - **One process for tests and program.** The hidden tests import the program into the pytest process, as they do upstream. The program cannot write the reward file, but code written to manipulate pytest from inside that process could still pass. The upstream tests work directly with the objects of the module, so the program cannot run in a process of its own unless the tests are changed.
 - **Grading platform.** The published upstream grades were produced on the macOS computer of the authors. For the extended study, upstream later graded all 76,130 distinct final programs again in a Linux container with the Python and package versions used here. 51 of them got a different grade, and the pass rate of a model under one prompt changed by at most 0.31 percentage points.
 - **Third-party packages.** The image contains PyYAML, toml, numpy and requests, as the upstream grading container does. The prompt asks for the standard library only, but the description of one task (`task10`) asks for PyYAML.

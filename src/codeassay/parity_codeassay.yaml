@@ -15,6 +15,8 @@ agents:
       seed: 0
       reasoning: "off"
       max_output_tokens: 16384
+      # Use the upstream reissue limit for every request, including the first.
+      request_timeout_sec: 900
 
 environment:
   type: docker
@@ -27,3 +29,9 @@ retry:
   max_wait_sec: 600
 
 n_concurrent_trials: 4
+
+# Keep the verifier score after retries. Check all 386 final results with
+# python -m codeassay.parity before reporting a run.
+override_error_policy:
+  ApiError:
+    has_valid_reward: true
